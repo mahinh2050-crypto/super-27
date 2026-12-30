@@ -1,0 +1,11 @@
+{
+  "name": "super27-functions",
+  "description": "Trusted backend Cloud Functions for SUPER 27 (LiveKit tokens, MCQ scoring, FCM notifications)",
+  "engines": { "node": "20" },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0",
+    "livekit-server-sdk": "^2.9.0"
+  }
+}

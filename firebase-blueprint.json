@@ -1,0 +1,299 @@
+{
+  "entities": {
+    "SuperAdminClaim": {
+      "title": "SuperAdminClaim",
+      "description": "Immutable one-time lock document at /system/superAdminClaim identifying the verified Gmail Super Admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "claimedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["uid", "email", "claimedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator role assignment document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN"] },
+        "displayName": { "type": "string" },
+        "assignedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["role", "displayName", "assignedBy", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Publicly visible profile for SUPER 27 community members (no private PII).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "studentInfo": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN", "MEMBER"] },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "SUSPENDED"] },
+        "completedLessonIds": { "type": "array" },
+        "totalScore": { "type": "number" },
+        "totalCorrect": { "type": "integer" },
+        "totalAttempted": { "type": "integer" },
+        "examsTaken": { "type": "integer" },
+        "bestTimeSeconds": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Private PII and notification preferences isolated per user.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "notifAnnouncements": { "type": "boolean" },
+        "notifLessons": { "type": "boolean" },
+        "notifExams": { "type": "boolean" },
+        "notifResults": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "notifAnnouncements", "notifLessons", "notifExams", "notifResults", "updatedAt"]
+    },
+    "CommunityConfig": {
+      "title": "CommunityConfig",
+      "description": "Single fixed community settings document at /community/main.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "tagline": { "type": "string" },
+        "logoUrl": { "type": "string" },
+        "pinnedAnnouncement": { "type": "string" },
+        "activeCallRoom": { "type": "string" },
+        "activeCallMode": { "type": "string", "enum": ["NONE", "AUDIO", "VIDEO", "STAGE"] },
+        "activeCallHostUid": { "type": "string" },
+        "stageSpeakers": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "tagline", "activeCallMode", "createdAt", "updatedAt"]
+    },
+    "CommunityMessage": {
+      "title": "CommunityMessage",
+      "description": "Single-group community chat message under /community/main/messages.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderAvatarUrl": { "type": "string" },
+        "text": { "type": "string" },
+        "messageType": { "type": "string", "enum": ["TEXT", "IMAGE", "VIDEO", "DOCUMENT", "ANNOUNCEMENT"] },
+        "mediaUrl": { "type": "string" },
+        "mediaLabel": { "type": "string" },
+        "replyToId": { "type": "string" },
+        "replyToSnippet": { "type": "string" },
+        "reactions": { "type": "object" },
+        "pinned": { "type": "boolean" },
+        "reportedBy": { "type": "array" },
+        "deletedByAdmin": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "senderName", "text", "messageType", "pinned", "deletedByAdmin", "createdAt", "updatedAt"]
+    },
+    "CallParticipant": {
+      "title": "CallParticipant",
+      "description": "Active call roster entry for LiveKit audio/video/stage calls.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "callRole": { "type": "string", "enum": ["HOST", "SPEAKER", "LISTENER"] },
+        "muted": { "type": "boolean" },
+        "cameraOn": { "type": "boolean" },
+        "handRaised": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "callRole", "muted", "cameraOn", "handRaised", "createdAt", "updatedAt"]
+    },
+    "Lesson": {
+      "title": "Lesson",
+      "description": "Educational video lesson organized by subject, chapter, and topic.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "chapter": { "type": "string" },
+        "topic": { "type": "string" },
+        "description": { "type": "string" },
+        "videoUrl": { "type": "string" },
+        "platform": { "type": "string", "enum": ["YOUTUBE", "FACEBOOK", "LINK"] },
+        "thumbnailUrl": { "type": "string" },
+        "published": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subject", "chapter", "videoUrl", "platform", "published", "createdBy", "createdAt", "updatedAt"]
+    },
+    "QuestionBankItem": {
+      "title": "QuestionBankItem",
+      "description": "PDF question bank document metadata.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "chapter": { "type": "string" },
+        "examCategory": { "type": "string" },
+        "description": { "type": "string" },
+        "pdfUrl": { "type": "string" },
+        "fileSizeKb": { "type": "integer" },
+        "pageCount": { "type": "integer" },
+        "published": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subject", "chapter", "examCategory", "pdfUrl", "published", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Exam": {
+      "title": "Exam",
+      "description": "Online MCQ exam metadata without answer keys.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "description": { "type": "string" },
+        "questionCount": { "type": "integer" },
+        "marksPerQuestion": { "type": "number" },
+        "negativeMark": { "type": "number" },
+        "durationMinutes": { "type": "integer" },
+        "startTimeMs": { "type": "integer" },
+        "endTimeMs": { "type": "integer" },
+        "published": { "type": "boolean" },
+        "resultsReleased": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subject", "questionCount", "marksPerQuestion", "negativeMark", "durationMinutes", "startTimeMs", "endTimeMs", "published", "resultsReleased", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ExamQuestion": {
+      "title": "ExamQuestion",
+      "description": "MCQ question text and options without the answer key.",
+      "type": "object",
+      "properties": {
+        "orderIndex": { "type": "integer" },
+        "questionText": { "type": "string" },
+        "options": { "type": "array" },
+        "marks": { "type": "number" }
+      },
+      "required": ["orderIndex", "questionText", "options", "marks"]
+    },
+    "ExamAnswerKey": {
+      "title": "ExamAnswerKey",
+      "description": "Protected correct option index revealed only to admins or after results release.",
+      "type": "object",
+      "properties": {
+        "correctIndex": { "type": "integer" },
+        "explanation": { "type": "string" }
+      },
+      "required": ["correctIndex"]
+    },
+    "ExamAttempt": {
+      "title": "ExamAttempt",
+      "description": "Single immutable student attempt per exam (doc ID: examId_userId).",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string" },
+        "examTitle": { "type": "string" },
+        "subject": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userAvatarUrl": { "type": "string" },
+        "answers": { "type": "object" },
+        "totalQuestions": { "type": "integer" },
+        "correctCount": { "type": "integer" },
+        "wrongCount": { "type": "integer" },
+        "unansweredCount": { "type": "integer" },
+        "score": { "type": "number" },
+        "maxScore": { "type": "number" },
+        "accuracyPercent": { "type": "number" },
+        "timeTakenSeconds": { "type": "integer" },
+        "status": { "type": "string", "enum": ["SUBMITTED", "EVALUATED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["examId", "examTitle", "subject", "userId", "userName", "answers", "totalQuestions", "correctCount", "wrongCount", "unansweredCount", "score", "maxScore", "accuracyPercent", "timeTakenSeconds", "status", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Server/admin computed exam ranking entry.",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userAvatarUrl": { "type": "string" },
+        "score": { "type": "number" },
+        "maxScore": { "type": "number" },
+        "correctCount": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "accuracyPercent": { "type": "number" },
+        "timeTakenSeconds": { "type": "integer" },
+        "rank": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["examId", "userId", "userName", "score", "maxScore", "correctCount", "totalQuestions", "accuracyPercent", "timeTakenSeconds", "rank", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Community announcement, lesson, PDF, exam, or account notification.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "notifType": { "type": "string", "enum": ["ANNOUNCEMENT", "LESSON", "PDF", "EXAM", "RESULT", "ACCOUNT"] },
+        "targetUid": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "notifType", "targetUid", "createdBy", "createdAt"]
+    },
+    "AdminLog": {
+      "title": "AdminLog",
+      "description": "Append-only audit trail for administrative actions.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorName", "action", "targetType", "targetId", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/system/{docId}": { "schema": { "$ref": "SuperAdminClaim" }, "description": "One-time Super Admin claim lock (superAdminClaim only)" },
+    "/admins/{uid}": { "schema": { "$ref": "AdminRecord" }, "description": "Admin role records" },
+    "/users/{userId}": { "schema": { "$ref": "UserProfile" }, "description": "Member profiles without PII" },
+    "/users/{userId}/private/{docId}": { "schema": { "$ref": "UserPrivateInfo" }, "description": "Private PII and notification preferences" },
+    "/community/{communityId}": { "schema": { "$ref": "CommunityConfig" }, "description": "Single community document (main only)" },
+    "/community/{communityId}/messages/{messageId}": { "schema": { "$ref": "CommunityMessage" }, "description": "One-group community messages" },
+    "/community/{communityId}/callParticipants/{participantUid}": { "schema": { "$ref": "CallParticipant" }, "description": "Active call roster" },
+    "/lessons/{lessonId}": { "schema": { "$ref": "Lesson" }, "description": "Educational video lessons" },
+    "/questionBank/{docId}": { "schema": { "$ref": "QuestionBankItem" }, "description": "PDF question bank" },
+    "/exams/{examId}": { "schema": { "$ref": "Exam" }, "description": "Exam metadata" },
+    "/exams/{examId}/questions/{questionId}": { "schema": { "$ref": "ExamQuestion" }, "description": "Public exam questions" },
+    "/exams/{examId}/answerKeys/{questionId}": { "schema": { "$ref": "ExamAnswerKey" }, "description": "Protected answer keys" },
+    "/examAttempts/{attemptId}": { "schema": { "$ref": "ExamAttempt" }, "description": "Student exam attempts" },
+    "/leaderboard/{entryId}": { "schema": { "$ref": "LeaderboardEntry" }, "description": "Exam-wise leaderboard" },
+    "/notifications/{notificationId}": { "schema": { "$ref": "NotificationItem" }, "description": "In-app and push notification log" },
+    "/adminLogs/{logId}": { "schema": { "$ref": "AdminLog" }, "description": "Immutable admin audit log" }
+  }
+}

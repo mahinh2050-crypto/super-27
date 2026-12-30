@@ -1,0 +1,71 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isAdmin() {
+      return isSignedIn() && (
+        firestore.exists(/databases/ai-studio-android-super27-9a9958ed-e7a6-4b9b-9f51-320c0d0c5b16/documents/admins/$(request.auth.uid)) ||
+        (
+          firestore.exists(/databases/ai-studio-android-super27-9a9958ed-e7a6-4b9b-9f51-320c0d0c5b16/documents/system/superAdminClaim) &&
+          firestore.get(/databases/ai-studio-android-super27-9a9958ed-e7a6-4b9b-9f51-320c0d0c5b16/documents/system/superAdminClaim).data.uid == request.auth.uid
+        )
+      );
+    }
+    function isApprovedMember() {
+      return isAdmin() || (
+        isSignedIn() &&
+        firestore.exists(/databases/ai-studio-android-super27-9a9958ed-e7a6-4b9b-9f51-320c0d0c5b16/documents/users/$(request.auth.uid)) &&
+        firestore.get(/databases/ai-studio-android-super27-9a9958ed-e7a6-4b9b-9f51-320c0d0c5b16/documents/users/$(request.auth.uid)).data.status == 'APPROVED'
+      );
+    }
+
+    // Profile avatars: max 5 MB images
+    match /avatars/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == userId &&
+                      request.resource.size <= 5 * 1024 * 1024 &&
+                      request.resource.contentType.matches('image/.*');
+    }
+
+    // Community media uploads: approved members only, size and MIME validated
+    match /community/main/{mediaType}/{fileName} {
+      allow read: if isApprovedMember();
+      allow write: if isApprovedMember() && (
+        (mediaType == 'images' && request.resource.size <= 10 * 1024 * 1024 && request.resource.contentType.matches('image/.*')) ||
+        (mediaType == 'videos' && request.resource.size <= 50 * 1024 * 1024 && request.resource.contentType.matches('video/.*')) ||
+        (mediaType == 'documents' && request.resource.size <= 25 * 1024 * 1024 &&
+          (request.resource.contentType == 'application/pdf' || request.resource.contentType.matches('image/.*')))
+      );
+    }
+
+    // Question bank PDFs: admin write, approved read, max 25 MB PDF
+    match /questionBank/{fileName} {
+      allow read: if isApprovedMember();
+      allow write: if isAdmin() &&
+                      request.resource.size <= 25 * 1024 * 1024 &&
+                      request.resource.contentType == 'application/pdf';
+    }
+
+    // Lesson thumbnails: admin write, approved read
+    match /lessons/thumbnails/{fileName} {
+      allow read: if isApprovedMember();
+      allow write: if isAdmin() &&
+                      request.resource.size <= 5 * 1024 * 1024 &&
+                      request.resource.contentType.matches('image/.*');
+    }
+
+    // Community branding logo: admin write
+    match /branding/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() &&
+                      request.resource.size <= 5 * 1024 * 1024 &&
+                      request.resource.contentType.matches('image/.*');
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

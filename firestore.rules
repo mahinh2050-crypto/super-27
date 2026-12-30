@@ -1,0 +1,557 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isClaimingSuperAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             !exists(/databases/$(database)/documents/system/superAdminClaim) &&
+             getAfter(/databases/$(database)/documents/system/superAdminClaim).data.uid == request.auth.uid;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && (
+        (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'SUPER_ADMIN') ||
+        (exists(/databases/$(database)/documents/system/superAdminClaim) &&
+         get(/databases/$(database)/documents/system/superAdminClaim).data.uid == request.auth.uid)
+      );
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isApprovedMember() {
+      return isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'APPROVED'
+      );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // --- Validation Helpers ---
+    function isValidAdminRecord(data) {
+      return data.role in ['SUPER_ADMIN', 'ADMIN'] &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.assignedBy is string && data.assignedBy.size() >= 1 && data.assignedBy.size() <= 128 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80 &&
+             isOptionalString(data, 'studentInfo', 200) &&
+             isOptionalString(data, 'avatarUrl', 500) &&
+             data.role in ['SUPER_ADMIN', 'ADMIN', 'MEMBER'] &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED'] &&
+             (!('completedLessonIds' in data) || (
+               data.completedLessonIds is list &&
+               data.completedLessonIds.size() <= 200 &&
+               (data.completedLessonIds.size() == 0 || data.completedLessonIds[0] is string)
+             )) &&
+             (!('totalScore' in data) || data.totalScore is number) &&
+             (!('totalCorrect' in data) || data.totalCorrect is int) &&
+             (!('totalAttempted' in data) || data.totalAttempted is int) &&
+             (!('examsTaken' in data) || data.examsTaken is int) &&
+             (!('bestTimeSeconds' in data) || data.bestTimeSeconds is int) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+             data.notifAnnouncements is bool &&
+             data.notifLessons is bool &&
+             data.notifExams is bool &&
+             data.notifResults is bool &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCommunityConfig(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+             data.tagline is string && data.tagline.size() <= 160 &&
+             isOptionalString(data, 'logoUrl', 500) &&
+             isOptionalString(data, 'pinnedAnnouncement', 500) &&
+             isOptionalString(data, 'activeCallRoom', 120) &&
+             data.activeCallMode in ['NONE', 'AUDIO', 'VIDEO', 'STAGE'] &&
+             isOptionalString(data, 'activeCallHostUid', 128) &&
+             (!('stageSpeakers' in data) || (
+               data.stageSpeakers is list &&
+               data.stageSpeakers.size() <= 20 &&
+               (data.stageSpeakers.size() == 0 || data.stageSpeakers[0] is string)
+             )) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMessage(data) {
+      return data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             isOptionalString(data, 'senderAvatarUrl', 500) &&
+             data.text is string && data.text.size() <= 2000 &&
+             data.messageType in ['TEXT', 'IMAGE', 'VIDEO', 'DOCUMENT', 'ANNOUNCEMENT'] &&
+             isOptionalString(data, 'mediaUrl', 500) &&
+             isOptionalString(data, 'mediaLabel', 160) &&
+             isOptionalString(data, 'replyToId', 128) &&
+             isOptionalString(data, 'replyToSnippet', 160) &&
+             (!('reactions' in data) || (data.reactions is map && data.reactions.size() <= 12)) &&
+             data.pinned is bool &&
+             (!('reportedBy' in data) || (
+               data.reportedBy is list &&
+               data.reportedBy.size() <= 100 &&
+               (data.reportedBy.size() == 0 || data.reportedBy[0] is string)
+             )) &&
+             data.deletedByAdmin is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCallParticipant(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             isOptionalString(data, 'avatarUrl', 500) &&
+             data.callRole in ['HOST', 'SPEAKER', 'LISTENER'] &&
+             data.muted is bool &&
+             data.cameraOn is bool &&
+             data.handRaised is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLesson(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+             data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 60 &&
+             data.chapter is string && data.chapter.size() >= 1 && data.chapter.size() <= 80 &&
+             isOptionalString(data, 'topic', 100) &&
+             isOptionalString(data, 'description', 1500) &&
+             data.videoUrl is string && data.videoUrl.size() >= 8 && data.videoUrl.size() <= 500 &&
+             data.platform in ['YOUTUBE', 'FACEBOOK', 'LINK'] &&
+             isOptionalString(data, 'thumbnailUrl', 500) &&
+             data.published is bool &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidQuestionBankItem(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+             data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 60 &&
+             data.chapter is string && data.chapter.size() >= 1 && data.chapter.size() <= 80 &&
+             data.examCategory is string && data.examCategory.size() >= 1 && data.examCategory.size() <= 60 &&
+             isOptionalString(data, 'description', 1000) &&
+             data.pdfUrl is string && data.pdfUrl.size() >= 8 && data.pdfUrl.size() <= 500 &&
+             (!('fileSizeKb' in data) || (data.fileSizeKb is int && data.fileSizeKb >= 0 && data.fileSizeKb <= 51200)) &&
+             (!('pageCount' in data) || (data.pageCount is int && data.pageCount >= 0 && data.pageCount <= 2000)) &&
+             data.published is bool &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidExam(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+             data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 60 &&
+             isOptionalString(data, 'description', 1000) &&
+             data.questionCount is int && data.questionCount >= 0 && data.questionCount <= 200 &&
+             data.marksPerQuestion is number && data.marksPerQuestion > 0 && data.marksPerQuestion <= 20 &&
+             data.negativeMark is number && data.negativeMark >= 0 && data.negativeMark <= 10 &&
+             data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 300 &&
+             data.startTimeMs is int && data.startTimeMs >= 0 &&
+             data.endTimeMs is int && data.endTimeMs >= data.startTimeMs &&
+             data.published is bool &&
+             data.resultsReleased is bool &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidExamQuestion(data) {
+      return data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 200 &&
+             data.questionText is string && data.questionText.size() >= 1 && data.questionText.size() <= 1000 &&
+             data.options is list && data.options.size() >= 2 && data.options.size() <= 6 &&
+             data.options[0] is string &&
+             data.marks is number && data.marks > 0 && data.marks <= 20;
+    }
+
+    function isValidAnswerKey(data) {
+      return data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 5 &&
+             isOptionalString(data, 'explanation', 1000);
+    }
+
+    function isValidExamAttempt(data) {
+      return data.examId is string && data.examId.size() >= 1 && data.examId.size() <= 128 &&
+             data.examTitle is string && data.examTitle.size() >= 1 && data.examTitle.size() <= 140 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+             isOptionalString(data, 'userAvatarUrl', 500) &&
+             data.answers is map && data.answers.size() <= 200 &&
+             data.totalQuestions is int && data.totalQuestions >= 0 && data.totalQuestions <= 200 &&
+             data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 200 &&
+             data.wrongCount is int && data.wrongCount >= 0 && data.wrongCount <= 200 &&
+             data.unansweredCount is int && data.unansweredCount >= 0 && data.unansweredCount <= 200 &&
+             data.score is number && data.maxScore is number && data.maxScore >= 0 &&
+             data.accuracyPercent is number && data.accuracyPercent >= 0 && data.accuracyPercent <= 100 &&
+             data.timeTakenSeconds is int && data.timeTakenSeconds >= 0 && data.timeTakenSeconds <= 36000 &&
+             data.status in ['SUBMITTED', 'EVALUATED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.examId is string && data.examId.size() >= 1 && data.examId.size() <= 128 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+             isOptionalString(data, 'userAvatarUrl', 500) &&
+             data.score is number && data.maxScore is number && data.maxScore >= 0 &&
+             data.correctCount is int && data.correctCount >= 0 &&
+             data.totalQuestions is int && data.totalQuestions >= 0 &&
+             data.accuracyPercent is number && data.accuracyPercent >= 0 && data.accuracyPercent <= 100 &&
+             data.timeTakenSeconds is int && data.timeTakenSeconds >= 0 &&
+             data.rank is int && data.rank >= 1 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotification(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 600 &&
+             data.notifType in ['ANNOUNCEMENT', 'LESSON', 'PDF', 'EXAM', 'RESULT', 'ACCOUNT'] &&
+             data.targetUid is string && data.targetUid.size() >= 1 && data.targetUid.size() <= 128 &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAdminLog(data) {
+      return data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128 &&
+             data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80 &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+             data.targetType is string && data.targetType.size() >= 1 && data.targetType.size() <= 60 &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             data.details is string && data.details.size() <= 400 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- 0. One-Time Super Admin Claim Lock (Immutable After Claim) ---
+    match /system/{docId} {
+      allow get: if isSignedIn() && docId == 'superAdminClaim';
+      allow list: if false;
+      allow create: if isSignedIn() && docId == 'superAdminClaim' &&
+                       request.auth.token.email_verified == true &&
+                       !exists(/databases/$(database)/documents/system/superAdminClaim) &&
+                       incoming().uid == request.auth.uid &&
+                       incoming().email == request.auth.token.email &&
+                       incoming().email is string && incoming().email.size() >= 3 && incoming().email.size() <= 160 &&
+                       incoming().keys().hasAll(['uid', 'email', 'claimedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'email', 'claimedAt']) &&
+                       isValidTimestamp(incoming().claimedAt);
+      allow update, delete: if false;
+    }
+
+    // --- 1. Admins Registry ---
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) &&
+                       isValidAdminRecord(incoming()) &&
+                       incoming().keys().hasAll(['role', 'displayName', 'assignedBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['role', 'displayName', 'assignedBy', 'createdAt']) && (
+                         isSuperAdmin() ||
+                         (uid == request.auth.uid && incoming().role == 'SUPER_ADMIN' && incoming().assignedBy == request.auth.uid && isClaimingSuperAdmin())
+                       );
+      allow update: if isSuperAdmin() && isValidId(uid) &&
+                       isValidAdminRecord(incoming()) &&
+                       incoming().keys().hasAll(['role', 'displayName', 'assignedBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['role', 'displayName', 'assignedBy', 'createdAt']);
+      allow delete: if isSuperAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    // --- 2. Users (PII Isolated in /private) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (
+        request.auth.uid == userId || isAdmin() || existing().status == 'APPROVED'
+      );
+      allow list: if isSignedIn() && (
+        resource.data.status == 'APPROVED' ||
+        resource.data.userId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isOwner(userId) && isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'role', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'studentInfo', 'avatarUrl', 'role', 'status',
+                         'completedLessonIds', 'totalScore', 'totalCorrect', 'totalAttempted',
+                         'examsTaken', 'bestTimeSeconds', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming()) && (
+                         (isClaimingSuperAdmin() && incoming().role == 'SUPER_ADMIN' && incoming().status == 'APPROVED') ||
+                         (incoming().role == 'MEMBER' && incoming().status == 'PENDING')
+                       );
+      allow update: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'studentInfo', 'avatarUrl', 'completedLessonIds', 'updatedAt'])) ||
+                         (isOwner(userId) && isClaimingSuperAdmin() && incoming().role == 'SUPER_ADMIN' && incoming().status == 'APPROVED' && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'updatedAt'])) ||
+                         (isAdmin() && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'totalScore', 'totalCorrect', 'totalAttempted', 'examsTaken', 'bestTimeSeconds', 'updatedAt'])) ||
+                         (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'totalScore', 'totalCorrect', 'totalAttempted', 'examsTaken', 'bestTimeSeconds', 'updatedAt']))
+                       );
+      allow delete: if isSuperAdmin() && isValidId(userId) && userId != request.auth.uid;
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && docId == 'info' && (isOwner(userId) || isAdmin()) &&
+                         incoming().keys().hasAll(['email', 'notifAnnouncements', 'notifLessons', 'notifExams', 'notifResults', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['email', 'notifAnnouncements', 'notifLessons', 'notifExams', 'notifResults', 'updatedAt']) &&
+                         isValidUserPrivateInfo(incoming());
+        allow update: if isValidId(userId) && docId == 'info' && (isOwner(userId) || isAdmin()) &&
+                         isValidUserPrivateInfo(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['email', 'notifAnnouncements', 'notifLessons', 'notifExams', 'notifResults', 'updatedAt']);
+        allow delete: if isSuperAdmin() && isValidId(userId);
+      }
+    }
+
+    // --- 3. Single Fixed Community: /community/main ---
+    match /community/{communityId} {
+      allow get: if isSignedIn() && communityId == 'main';
+      allow list: if false;
+      allow create: if (isAdmin() || isClaimingSuperAdmin()) && communityId == 'main' &&
+                       incoming().keys().hasAll(['name', 'tagline', 'activeCallMode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'tagline', 'logoUrl', 'pinnedAnnouncement', 'activeCallRoom', 'activeCallMode', 'activeCallHostUid', 'stageSpeakers', 'createdAt', 'updatedAt']) &&
+                       isValidCommunityConfig(incoming());
+      allow update: if isAdmin() && communityId == 'main' &&
+                       isValidCommunityConfig(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tagline', 'logoUrl', 'pinnedAnnouncement', 'activeCallRoom', 'activeCallMode', 'activeCallHostUid', 'stageSpeakers', 'updatedAt']);
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get: if communityId == 'main' && isValidId(messageId) && isApprovedMember();
+        allow list: if communityId == 'main' && isApprovedMember();
+        allow create: if communityId == 'main' && isValidId(messageId) && isApprovedMember() &&
+                         incoming().senderUid == request.auth.uid &&
+                         incoming().deletedByAdmin == false &&
+                         incoming().keys().hasAll(['senderUid', 'senderName', 'text', 'messageType', 'pinned', 'deletedByAdmin', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly([
+                           'senderUid', 'senderName', 'senderAvatarUrl', 'text', 'messageType',
+                           'mediaUrl', 'mediaLabel', 'replyToId', 'replyToSnippet', 'reactions',
+                           'pinned', 'reportedBy', 'deletedByAdmin', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidMessage(incoming()) &&
+                         (isAdmin() || (incoming().pinned == false && incoming().messageType != 'ANNOUNCEMENT'));
+        allow update: if communityId == 'main' && isValidId(messageId) && isApprovedMember() &&
+                         isValidMessage(incoming()) &&
+                         incoming().senderUid == existing().senderUid &&
+                         incoming().createdAt == existing().createdAt && (
+                           isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'pinned', 'deletedByAdmin', 'updatedAt']) ||
+                           (existing().senderUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedAt'])) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['reportedBy', 'updatedAt'])
+                         );
+        allow delete: if communityId == 'main' && isValidId(messageId) && (
+          isAdmin() || (isApprovedMember() && existing().senderUid == request.auth.uid)
+        );
+      }
+
+      match /callParticipants/{participantUid} {
+        allow get: if communityId == 'main' && isValidId(participantUid) && isApprovedMember();
+        allow list: if communityId == 'main' && isApprovedMember();
+        allow create: if communityId == 'main' && isValidId(participantUid) && isApprovedMember() &&
+                         (isOwner(participantUid) || isAdmin()) &&
+                         incoming().uid == participantUid &&
+                         incoming().keys().hasAll(['uid', 'displayName', 'callRole', 'muted', 'cameraOn', 'handRaised', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['uid', 'displayName', 'avatarUrl', 'callRole', 'muted', 'cameraOn', 'handRaised', 'createdAt', 'updatedAt']) &&
+                         isValidCallParticipant(incoming()) &&
+                         (isAdmin() || incoming().callRole in ['SPEAKER', 'LISTENER']);
+        allow update: if communityId == 'main' && isValidId(participantUid) && isApprovedMember() &&
+                         isValidCallParticipant(incoming()) &&
+                         incoming().uid == existing().uid &&
+                         incoming().createdAt == existing().createdAt && (
+                           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['callRole', 'muted', 'cameraOn', 'handRaised', 'updatedAt'])) ||
+                           (isOwner(participantUid) && incoming().diff(existing()).affectedKeys().hasOnly(['muted', 'cameraOn', 'handRaised', 'updatedAt']))
+                         );
+        allow delete: if communityId == 'main' && isValidId(participantUid) && (
+          isAdmin() || (isApprovedMember() && isOwner(participantUid))
+        );
+      }
+    }
+
+    // --- 4. Learning Library ---
+    match /lessons/{lessonId} {
+      allow get: if isValidId(lessonId) && (isAdmin() || (isApprovedMember() && existing().published == true));
+      allow list: if isAdmin() || (isApprovedMember() && resource.data.published == true);
+      allow create: if isAdmin() && isValidId(lessonId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'subject', 'chapter', 'videoUrl', 'platform', 'published', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'subject', 'chapter', 'topic', 'description', 'videoUrl', 'platform', 'thumbnailUrl', 'published', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       isValidLesson(incoming());
+      allow update: if isAdmin() && isValidId(lessonId) && isValidLesson(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'chapter', 'topic', 'description', 'videoUrl', 'platform', 'thumbnailUrl', 'published', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(lessonId);
+    }
+
+    // --- 5. PDF Question Bank ---
+    match /questionBank/{docId} {
+      allow get: if isValidId(docId) && (isAdmin() || (isApprovedMember() && existing().published == true));
+      allow list: if isAdmin() || (isApprovedMember() && resource.data.published == true);
+      allow create: if isAdmin() && isValidId(docId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'subject', 'chapter', 'examCategory', 'pdfUrl', 'published', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'subject', 'chapter', 'examCategory', 'description', 'pdfUrl', 'fileSizeKb', 'pageCount', 'published', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       isValidQuestionBankItem(incoming());
+      allow update: if isAdmin() && isValidId(docId) && isValidQuestionBankItem(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'chapter', 'examCategory', 'description', 'pdfUrl', 'fileSizeKb', 'pageCount', 'published', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    // --- 6. MCQ Exams, Questions & Protected Answer Keys ---
+    match /exams/{examId} {
+      allow get: if isValidId(examId) && (isAdmin() || (isApprovedMember() && existing().published == true));
+      allow list: if isAdmin() || (isApprovedMember() && resource.data.published == true);
+      allow create: if isAdmin() && isValidId(examId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'subject', 'questionCount', 'marksPerQuestion', 'negativeMark', 'durationMinutes', 'startTimeMs', 'endTimeMs', 'published', 'resultsReleased', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'subject', 'description', 'questionCount', 'marksPerQuestion', 'negativeMark', 'durationMinutes', 'startTimeMs', 'endTimeMs', 'published', 'resultsReleased', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       isValidExam(incoming());
+      allow update: if isAdmin() && isValidId(examId) && isValidExam(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'description', 'questionCount', 'marksPerQuestion', 'negativeMark', 'durationMinutes', 'startTimeMs', 'endTimeMs', 'published', 'resultsReleased', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(examId);
+
+      match /questions/{questionId} {
+        allow get: if isValidId(examId) && isValidId(questionId) && (
+          isAdmin() || (isApprovedMember() && get(/databases/$(database)/documents/exams/$(examId)).data.published == true)
+        );
+        allow list: if isValidId(examId) && (
+          isAdmin() || (isApprovedMember() && get(/databases/$(database)/documents/exams/$(examId)).data.published == true)
+        );
+        allow create, update: if isAdmin() && isValidId(examId) && isValidId(questionId) &&
+                                 incoming().keys().hasAll(['orderIndex', 'questionText', 'options', 'marks']) &&
+                                 incoming().keys().hasOnly(['orderIndex', 'questionText', 'options', 'marks']) &&
+                                 isValidExamQuestion(incoming());
+        allow delete: if isAdmin() && isValidId(examId) && isValidId(questionId);
+      }
+
+      // Answer keys are strictly hidden until resultsReleased == true (or admin)
+      match /answerKeys/{questionId} {
+        allow get, list: if isValidId(examId) && (
+          isAdmin() || (
+            isApprovedMember() &&
+            get(/databases/$(database)/documents/exams/$(examId)).data.resultsReleased == true
+          )
+        );
+        allow create, update: if isAdmin() && isValidId(examId) && isValidId(questionId) &&
+                                 incoming().keys().hasAll(['correctIndex']) &&
+                                 incoming().keys().hasOnly(['correctIndex', 'explanation']) &&
+                                 isValidAnswerKey(incoming());
+        allow delete: if isAdmin() && isValidId(examId) && isValidId(questionId);
+      }
+    }
+
+    // --- 7. Exam Attempts (Tamper-Proof Single Submission) ---
+    match /examAttempts/{attemptId} {
+      allow get: if isValidId(attemptId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isApprovedMember() && isValidId(attemptId) &&
+                       incoming().userId == request.auth.uid &&
+                       attemptId == incoming().examId + '_' + request.auth.uid &&
+                       incoming().status == 'SUBMITTED' &&
+                       incoming().score == 0 &&
+                       incoming().correctCount == 0 &&
+                       incoming().wrongCount == 0 &&
+                       incoming().accuracyPercent == 0 &&
+                       incoming().keys().hasAll(['examId', 'examTitle', 'subject', 'userId', 'userName', 'answers', 'totalQuestions', 'correctCount', 'wrongCount', 'unansweredCount', 'score', 'maxScore', 'accuracyPercent', 'timeTakenSeconds', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['examId', 'examTitle', 'subject', 'userId', 'userName', 'userAvatarUrl', 'answers', 'totalQuestions', 'correctCount', 'wrongCount', 'unansweredCount', 'score', 'maxScore', 'accuracyPercent', 'timeTakenSeconds', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidExamAttempt(incoming()) &&
+                       exists(/databases/$(database)/documents/exams/$(incoming().examId)) &&
+                       get(/databases/$(database)/documents/exams/$(incoming().examId)).data.published == true;
+      allow update: if isAdmin() && isValidId(attemptId) &&
+                       isValidExamAttempt(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().examId == existing().examId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['correctCount', 'wrongCount', 'unansweredCount', 'score', 'maxScore', 'accuracyPercent', 'status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(attemptId);
+    }
+
+    // --- 8. Leaderboard (Server / Admin Computed Only) ---
+    match /leaderboard/{entryId} {
+      allow get, list: if isApprovedMember();
+      allow create, update: if isAdmin() && isValidId(entryId) &&
+                               incoming().keys().hasAll(['examId', 'userId', 'userName', 'score', 'maxScore', 'correctCount', 'totalQuestions', 'accuracyPercent', 'timeTakenSeconds', 'rank', 'createdAt', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['examId', 'userId', 'userName', 'userAvatarUrl', 'score', 'maxScore', 'correctCount', 'totalQuestions', 'accuracyPercent', 'timeTakenSeconds', 'rank', 'createdAt', 'updatedAt']) &&
+                               isValidLeaderboardEntry(incoming());
+      allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    // --- 9. Notifications ---
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && (
+        isAdmin() || (isApprovedMember() && (existing().targetUid == 'ALL' || existing().targetUid == request.auth.uid))
+      );
+      allow list: if isAdmin() || (
+        isApprovedMember() && (resource.data.targetUid == 'ALL' || resource.data.targetUid == request.auth.uid)
+      );
+      allow create: if isAdmin() && isValidId(notificationId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'body', 'notifType', 'targetUid', 'createdBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['title', 'body', 'notifType', 'targetUid', 'createdBy', 'createdAt']) &&
+                       isValidNotification(incoming());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    // --- 10. Admin Activity Logs (Append-Only Audit Trail) ---
+    match /adminLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) &&
+                       incoming().actorUid == request.auth.uid &&
+                       incoming().keys().hasAll(['actorUid', 'actorName', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+                       incoming().keys().hasOnly(['actorUid', 'actorName', 'action', 'targetType', 'targetId', 'details', 'createdAt']) &&
+                       isValidAdminLog(incoming());
+      allow update, delete: if false;
+    }
+  }
+}
